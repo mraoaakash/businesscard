@@ -2,6 +2,8 @@
 
 A privacy-first virtual business card generator. Editing, image processing, QR creation and ZIP export happen entirely in the browser. No contact data is transmitted to a server.
 
+FolioCard sends one empty anonymous signal after the first successful export of each distinct card on a device. The signal updates a public aggregate counter. Configuration hashing and duplicate prevention happen locally; no card content, hash, cookie or persistent identifier is sent to the counter.
+
 ## Local development
 
 Requires Node.js 22.13 or newer.
@@ -49,4 +51,4 @@ A public URL is optional. When present, FolioCard uses it for link sharing, the 
 
 The archive includes `index.html`, `card.json`, `.nojekyll`, deployment instructions and an optional GitHub Actions workflow. It has no runtime dependencies and also opens directly from the filesystem.
 
-After deployment, all exported details become publicly accessible. FolioCard adds no analytics or tracking.
+After deployment, all exported details become publicly accessible. FolioCard adds no behavioral analytics or tracking.

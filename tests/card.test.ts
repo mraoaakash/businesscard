@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultConfig, escapeHtml, generateCardHtml, generateVCard, normalizeConfig, safeUrl } from "../app/card.ts";
+import { fingerprintCard } from "../app/counter.ts";
 
 test("configuration round-trips through JSON", () => {
   const parsed = normalizeConfig(JSON.parse(JSON.stringify(defaultConfig)));
@@ -28,4 +29,13 @@ test("standalone card works without a public URL", async () => {
   assert.match(html, /Scan to save this contact/);
   assert.doesNotMatch(html, /rel="canonical"/);
   assert.match(html, /data:text\/vcard/);
+});
+
+test("local card fingerprint is deterministic and content-sensitive", async () => {
+  const first = await fingerprintCard(defaultConfig);
+  const same = await fingerprintCard({ ...defaultConfig });
+  const changed = await fingerprintCard({ ...defaultConfig, name: "Jane Doe" });
+  assert.equal(first, same);
+  assert.notEqual(first, changed);
+  assert.match(first, /^[a-f0-9]{64}$/);
 });

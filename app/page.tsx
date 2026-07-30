@@ -12,6 +12,10 @@ import {
   generateVCard,
   normalizeConfig,
 } from "./card";
+import {
+  countGeneratedCardOnce,
+  fetchCardCount,
+} from "./counter";
 
 type Section = "identity" | "contact" | "appearance" | "actions";
 const STORAGE_KEY = "foliocard-draft-v2";
@@ -52,6 +56,7 @@ export default function Home() {
   const [qr, setQr] = useState("");
   const [notice, setNotice] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
+  const [cardCount, setCardCount] = useState<number | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -64,6 +69,15 @@ export default function Home() {
       }
     }, 0);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (window.location.hostname !== "mraoaakash.github.io") return;
+    const controller = new AbortController();
+    fetchCardCount(controller.signal)
+      .then(setCardCount)
+      .catch(() => setCardCount(null));
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -135,6 +149,16 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }
 
+  async function recordGeneratedCard() {
+    try {
+      if (await countGeneratedCardOnce(config)) {
+        setCardCount((current) => (current === null ? current : current + 1));
+      }
+    } catch {
+      // Counting is best-effort and must never interrupt card generation.
+    }
+  }
+
   async function shareCard() {
     if (config.publicUrl && navigator.share) {
       try {
@@ -165,12 +189,14 @@ export default function Home() {
           text: "Open this contact card in any browser.",
           files: [file],
         });
+        void recordGeneratedCard();
         return;
       } catch {
         // Fall through to a local download when sharing is dismissed or unsupported.
       }
     }
     download(file.name, html, "text/html");
+    void recordGeneratedCard();
     setNotice("Self-contained HTML card downloaded.");
   }
 
@@ -226,6 +252,7 @@ export default function Home() {
       await zip.generateAsync({ type: "blob" }),
       "application/zip",
     );
+    void recordGeneratedCard();
     setNotice("Your deployable card package is ready.");
   }
 
@@ -262,6 +289,11 @@ export default function Home() {
           <span>FolioCard</span>
         </a>
         <div className="top-actions">
+          {cardCount !== null && (
+            <span className="community-count" title="Anonymous aggregate">
+              <b>{cardCount.toLocaleString()}</b> cards created
+            </span>
+          )}
           <span className={`save-state ${saved ? "visible" : ""}`}>
             <span>✓</span> Saved locally
           </span>
@@ -733,7 +765,7 @@ export default function Home() {
           </div>
           <p className="privacy-callout">
             <span>♢</span>
-            <span><b>Your information stays private.</b> Everything is processed on this device. Publishing makes exported details public.</span>
+            <span><b>Your information stays private.</b> Card content stays on this device. After a first export, an empty anonymous signal updates the community count.</span>
           </p>
         </aside>
       </div>
@@ -792,7 +824,7 @@ export default function Home() {
                   )}
                 </div>
                 {config.publicUrl && <div className="share-link"><span>{config.publicUrl}</span><button onClick={copyLink}>Copy</button></div>}
-            <p className="share-privacy">Nothing is uploaded by FolioCard. Sharing sends only what you choose.</p>
+            <p className="share-privacy">Card content is never uploaded. A successful first export sends only an empty anonymous count signal.</p>
           </section>
         </div>
       )}
