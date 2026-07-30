@@ -38,7 +38,7 @@ For manual deployment, run `npm run build` and publish the contents of `dist/cli
 
 Use **Export JSON** to download a portable configuration. Use **Import JSON** in the editor to restore it. Images are embedded as processed data URLs, so configuration files can be large.
 
-Before exporting, enter the intended public card URL. FolioCard uses it for the QR code, canonical and social metadata, and vCard website field.
+A public URL is optional. When present, FolioCard uses it for link sharing, the QR code, canonical metadata and the vCard website field. Without one, the QR encodes the contact directly and users can share a self-contained HTML card or `.vcf` contact file through any compatible messaging app.
 
 ## Publish an exported card
 

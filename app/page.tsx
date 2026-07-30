@@ -14,7 +14,7 @@ import {
 } from "./card";
 
 type Section = "identity" | "contact" | "appearance" | "actions";
-const STORAGE_KEY = "foliocard-draft-v1";
+const STORAGE_KEY = "foliocard-draft-v2";
 
 const actionLabels: Record<string, string> = {
   phone: "Call",
@@ -45,21 +45,26 @@ function field<K extends keyof CardConfig>(
 }
 
 export default function Home() {
-  const [config, setConfig] = useState<CardConfig>(() => {
-    if (typeof window === "undefined") return defaultConfig;
-    try {
-      const draft = localStorage.getItem(STORAGE_KEY);
-      return draft ? normalizeConfig(JSON.parse(draft)) : defaultConfig;
-    } catch {
-      return defaultConfig;
-    }
-  });
+  const [config, setConfig] = useState<CardConfig>(defaultConfig);
   const [active, setActive] = useState<Section>("identity");
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const [saved, setSaved] = useState(false);
   const [qr, setQr] = useState("");
   const [notice, setNotice] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const draft = localStorage.getItem(STORAGE_KEY);
+        if (draft) setConfig(normalizeConfig(JSON.parse(draft)));
+      } catch {
+        setNotice("Your saved draft could not be restored.");
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -71,12 +76,12 @@ export default function Home() {
   }, [config]);
 
   useEffect(() => {
-    QRCode.toDataURL(config.publicUrl || "https://your-card.example", {
+    QRCode.toDataURL(config.publicUrl || generateVCard(config), {
       width: 180,
       margin: 1,
       color: { dark: config.accent, light: "#ffffff" },
     }).then(setQr);
-  }, [config.publicUrl, config.accent]);
+  }, [config]);
 
   const primaryActions = useMemo(
     () =>
@@ -130,12 +135,79 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }
 
-  async function exportSite() {
-    if (!config.publicUrl) {
-      setNotice("Add your public URL before exporting so links and QR codes work.");
-      setActive("contact");
-      return;
+  async function shareCard() {
+    if (config.publicUrl && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${config.name} — ${config.role}`,
+          text: `Here’s ${config.name}’s contact card`,
+          url: config.publicUrl,
+        });
+        return;
+      } catch {
+        // The user may have dismissed the native share sheet.
+      }
     }
+    setShareOpen(true);
+  }
+
+  async function shareHtmlFile() {
+    const html = await generateCardHtml(config);
+    const file = new File(
+      [html],
+      `${config.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "contact"}-card.html`,
+      { type: "text/html" },
+    );
+    if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try {
+        await navigator.share({
+          title: `${config.name}'s card`,
+          text: "Open this contact card in any browser.",
+          files: [file],
+        });
+        return;
+      } catch {
+        // Fall through to a local download when sharing is dismissed or unsupported.
+      }
+    }
+    download(file.name, html, "text/html");
+    setNotice("Self-contained HTML card downloaded.");
+  }
+
+  async function shareContactFile() {
+    const contents = generateVCard(config);
+    const file = new File([contents], `${config.name || "contact"}.vcf`, {
+      type: "text/vcard",
+    });
+    if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try {
+        await navigator.share({
+          title: `${config.name}'s contact`,
+          files: [file],
+        });
+        return;
+      } catch {
+        // Fall through to download.
+      }
+    }
+    download(file.name, contents, "text/vcard");
+  }
+
+  async function copyLink() {
+    await navigator.clipboard.writeText(config.publicUrl);
+    setNotice("Card link copied.");
+  }
+
+  function downloadQr() {
+    if (!qr) return;
+    const link = document.createElement("a");
+    link.href = qr;
+    link.download = `${config.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "card"}-qr.png`;
+    link.click();
+    setNotice("QR code downloaded.");
+  }
+
+  async function exportSite() {
     const zip = new JSZip();
     const html = await generateCardHtml(config);
     zip.file("index.html", html);
@@ -205,8 +277,11 @@ export default function Home() {
           >
             Export JSON
           </button>
-          <button className="button primary" onClick={exportSite}>
+          <button className="button ghost desktop-only" onClick={exportSite}>
             <span>↓</span> Export site
+          </button>
+          <button className="button primary" onClick={() => setShareOpen(true)}>
+            <span>↗</span> Share
           </button>
         </div>
       </header>
@@ -335,6 +410,9 @@ export default function Home() {
                       ["location", "Location", "London, UK"],
                       ["whatsapp", "WhatsApp", "+44 7700 900000"],
                       ["booking", "Booking link", "https://cal.com/you"],
+                      ["linkedin", "LinkedIn profile", "https://linkedin.com/in/you"],
+                      ["instagram", "Instagram profile", "https://instagram.com/you"],
+                      ["github", "GitHub profile", "https://github.com/you"],
                     ] as const
                   ).map(([key, label, placeholder]) => (
                     <label className="field" key={key}>
@@ -348,7 +426,7 @@ export default function Home() {
                   ))}
                 </div>
                 <label className="field url-field">
-                  <span>Public card URL <b>Required for export</b></span>
+                  <span>Public card URL <b>Optional</b></span>
                   <input
                     type="url"
                     value={config.publicUrl}
@@ -357,7 +435,7 @@ export default function Home() {
                   />
                   {!config.publicUrl && (
                     <small className="warning">
-                      Add the final URL to create an accurate QR code and metadata.
+                      Without a URL, the QR code saves the contact directly and file sharing still works.
                     </small>
                   )}
                 </label>
@@ -569,7 +647,7 @@ export default function Home() {
                 <span className="card-logo">
                   {config.company.slice(0, 1) || "F"}.
                 </span>
-                <button aria-label="Share card">↗</button>
+                <button aria-label="Share card" onClick={shareCard}>↗</button>
               </div>
               <div className="profile">
                 <div className="avatar">
@@ -623,13 +701,20 @@ export default function Home() {
                   </a>
                 )}
               </div>
+              {(config.linkedin || config.instagram || config.github) && (
+                <nav className="profile-links" aria-label="Other profiles">
+                  {config.linkedin && <a href={config.linkedin}>LinkedIn ↗</a>}
+                  {config.instagram && <a href={config.instagram}>Instagram ↗</a>}
+                  {config.github && <a href={config.github}>GitHub ↗</a>}
+                </nav>
+              )}
               <div className="card-bottom">
                 <div className="qr-wrap">
                   {qr && <img src={qr} alt="QR code preview" />}
                 </div>
                 <p>
                   <b>Scan to save my details</b>
-                  <span>{config.publicUrl ? "Point your camera here" : "Add your public URL"}</span>
+                    <span>{config.publicUrl ? "Point your camera here" : "Saves contact directly"}</span>
                 </p>
                 <button
                   onClick={() =>
@@ -658,6 +743,57 @@ export default function Home() {
           <span>{notice.includes("ready") || notice.includes("imported") ? "✓" : "i"}</span>
           {notice}
           <button aria-label="Dismiss message" onClick={() => setNotice("")}>×</button>
+        </div>
+      )}
+      {shareOpen && (
+        <div
+          className="share-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-heading"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShareOpen(false);
+          }}
+        >
+          <section className="share-modal">
+            <div className="share-heading">
+              <div>
+                <p className="eyebrow">Ready to send</p>
+                <h2 id="share-heading">Share {config.name}&apos;s card</h2>
+                <p>Send the link, show the QR, or share a contact file.</p>
+              </div>
+              <button aria-label="Close share options" onClick={() => setShareOpen(false)}>×</button>
+            </div>
+                <div className="share-feature">
+                  <div className="share-qr">{qr && <img src={qr} alt="QR code for this card" />}</div>
+                  <div>
+                    <b>{config.publicUrl ? "Scan to open the card" : "Scan to save the contact"}</b>
+                    <p>{config.publicUrl ? "Works with any phone camera—no app required." : "The QR contains the contact details directly. No website needed."}</p>
+                    <button onClick={downloadQr}>Download QR image</button>
+                    <button onClick={() => window.print()}>Print QR sheet</button>
+                  </div>
+                </div>
+                <div className="share-options">
+                  <button onClick={shareHtmlFile}><span>▤</span><b>Share card file</b><small>Send through any app</small></button>
+                  <button onClick={shareContactFile}><span>+</span><b>Share contact</b><small>Send a .vcf file</small></button>
+                  <button onClick={shareCard} disabled={!config.publicUrl}><span>↗</span><b>Share link</b><small>{config.publicUrl ? "Phone share sheet" : "URL optional"}</small></button>
+                  {config.publicUrl ? (
+                    <>
+                      <a href={`https://wa.me/?text=${encodeURIComponent(`${config.name} — ${config.role}\n${config.publicUrl}`)}`}><span>W</span><b>WhatsApp</b><small>Send as a message</small></a>
+                      <a href={`sms:?body=${encodeURIComponent(`${config.name} — ${config.role} ${config.publicUrl}`)}`}><span>●</span><b>Messages</b><small>Send by SMS</small></a>
+                      <button onClick={copyLink}><span>⌁</span><b>Copy link</b><small>Paste anywhere</small></button>
+                    </>
+                  ) : (
+                    <>
+                      <button onClick={shareHtmlFile}><span>↓</span><b>Download HTML</b><small>One portable file</small></button>
+                      <button onClick={downloadQr}><span>⌗</span><b>Download QR</b><small>Use anywhere</small></button>
+                      <button onClick={() => setActive("contact")}><span>○</span><b>Add link later</b><small>Entirely optional</small></button>
+                    </>
+                  )}
+                </div>
+                {config.publicUrl && <div className="share-link"><span>{config.publicUrl}</span><button onClick={copyLink}>Copy</button></div>}
+            <p className="share-privacy">Nothing is uploaded by FolioCard. Sharing sends only what you choose.</p>
+          </section>
         </div>
       )}
     </main>

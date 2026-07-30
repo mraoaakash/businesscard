@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaultConfig, escapeHtml, generateVCard, normalizeConfig, safeUrl } from "../app/card.ts";
+import { defaultConfig, escapeHtml, generateCardHtml, generateVCard, normalizeConfig, safeUrl } from "../app/card.ts";
 
 test("configuration round-trips through JSON", () => {
   const parsed = normalizeConfig(JSON.parse(JSON.stringify(defaultConfig)));
@@ -21,4 +21,11 @@ test("vCard escapes delimiters and uses CRLF", () => {
   assert.match(card, /FN:Morgan\\, Alex/);
   assert.match(card, /NOTE:Line one\\nLine two\\; ok/);
   assert.ok(card.includes("\r\n"));
+});
+
+test("standalone card works without a public URL", async () => {
+  const html = await generateCardHtml({ ...defaultConfig, publicUrl: "" });
+  assert.match(html, /Scan to save this contact/);
+  assert.doesNotMatch(html, /rel="canonical"/);
+  assert.match(html, /data:text\/vcard/);
 });
